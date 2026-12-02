@@ -3,7 +3,7 @@
 // Every upload stores a compact summary in the day's stats doc (`dash`) so the next day can be compared with it.
 import { BLOCK, PLANT_IDS, TOP_N, bucket, listOf } from './data.js';
 import { TH_M, pd } from './dates.js';
-import { STATUS_GROUPS, TEAMS, groupOf, insertedWos, jobClosedInCmms, latestSeen, normWo, statTotals, withEntered } from './cmms.js';
+import { STATUS_GROUPS, TEAMS, effGroup, groupOf, insertedWos, jobCmmsRow, latestSeen, normWo, statTotals, withEntered } from './cmms.js';
 import { backlogDashboard } from './backlogDash.js';
 
 const GROUP = Object.fromEntries(STATUS_GROUPS.map((g) => [g.key, g]));
@@ -286,12 +286,14 @@ export function top5Lines(jobs, today = new Date(), rows = null) {
     any = true;
     out.push(`PP${id}:`);
     list.forEach((j, i) => {
-      const closed = jobClosedInCmms(j, idx, latest); // WO finished/closed in CMMS, Top 5 entry not updated yet
+      const row = jobCmmsRow(j, idx);
+      const cg = row ? effGroup(row, latest) : null; // WO finished/closed in CMMS, Top 5 entry not updated yet
+      const closed = cg === 'closed' || cg === 'finish';
       const late = !closed && bucket(j, t) === 'stuck' && j.status !== 'pending';
       const blk = j.blocker && j.blocker !== 'none' ? ` · ⛔ ${BLOCK[j.blocker]?.label || j.blocker}` : '';
       // ▶️ = in progress ("กำลังทำ"), followed by the team's note when there is one
       const doing = j.status === 'doing' ? ` ▶️${j.note ? ` ${String(j.note).trim().slice(0, 60)}` : ''}` : '';
-      out.push(`${i + 1}) ${j.wo ? `${j.wo} ` : ''}${String(j.issue || '').slice(0, 50)} · ${Number(j.progress) || 0}%${j.end ? ` · กำหนด ${shortDay(j.end)}${late ? ' ⏰เกินกำหนด' : ''}` : ''}${closed ? ' · ✅ ปิดใน CMMS แล้ว (รออัปเดต Top 5)' : `${doing}${blk}`}`);
+      out.push(`${i + 1}) ${j.wo ? `${j.wo} ` : ''}${String(j.issue || '').slice(0, 50)} · ${Number(j.progress) || 0}%${j.end ? ` · กำหนด ${shortDay(j.end)}${late ? ' ⏰เกินกำหนด' : ''}` : ''}${closed ? (cg === 'closed' ? ' · ✅ ปิดใน CMMS แล้ว (รออัปเดต Top 5)' : ' · ✅ เสร็จรอปิดใน CMMS') : `${doing}${blk}`}`);
     });
   }
   if (!any) return ['🛠 Top 5 งานซ่อมความเสี่ยงเครื่องจักร (BD): ยังไม่มีงานในรายการ'];

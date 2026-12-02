@@ -4,6 +4,7 @@ import { LISTS, MAX_JOBS_PER_PLANT, PLANT_META, listOf } from '../lib/data.js';
 import { iso, pd, thD, today0 } from '../lib/dates.js';
 import { shrinkImage } from '../lib/photos.js';
 import { sameWo } from '../lib/dedupe.js';
+import { woInText } from '../lib/cmms.js';
 
 const MAX_PHOTOS = 4;
 const MAX_PHOTO_CHARS = 200000;
@@ -65,7 +66,7 @@ function Field({ label, wide, children }) {
   );
 }
 
-export function JobModal({ initial, jobs = [], busy, onSave, onDelete, onClose }) {
+export function JobModal({ initial, jobs = [], busy, onSave, onDelete, onClose, cmmsOf = null }) {
   const [d, setD] = useState(() => ({ photos: [], ...initial, list: listOf(initial), plant: String(initial.plant) }));
   const [err, setErr] = useState('');
   const [plantErr, setPlantErr] = useState('');
@@ -107,13 +108,15 @@ export function JobModal({ initial, jobs = [], busy, onSave, onDelete, onClose }
 
   const save = () => {
     if (!d.issue.trim()) { setErr('กรุณากรอกปัญหาเครื่องจักรก่อนบันทึก'); return; }
-    const dupe = sameWo(jobs, { ...d, id: d.id || null });
+    // WO left empty but typed into the problem text: move it into the WO field so CMMS can be matched.
+    const wo = String(d.wo || '').trim() || woInText(d.issue) || '';
+    const dupe = sameWo(jobs, { ...d, wo, id: d.id || null });
     if (dupe) { setWoErr(`เลข WO นี้มีอยู่แล้วใน Top 5 (${dupe.issue}) — แก้งานเดิมแทนการเพิ่มซ้ำ`); return; }
     if (+d.plant !== initial.plant || !d.id) {
       const inPlant = jobs.filter((j) => j.plant === +d.plant && j.id !== d.id).length;
       if (inPlant >= MAX_JOBS_PER_PLANT) { setPlantErr(`โรงไฟฟ้า ${d.plant} มีงานครบ ${MAX_JOBS_PER_PLANT} งานแล้ว`); return; }
     }
-    onSave({ ...d, plant: +d.plant, rank: Math.max(1, +d.rank || 1), progress: +d.progress, id: d.id || `j${Date.now()}` });
+    onSave({ ...d, wo, plant: +d.plant, rank: Math.max(1, +d.rank || 1), progress: +d.progress, id: d.id || `j${Date.now()}` });
   };
 
   const color = (PLANT_META[d.plant] || PLANT_META[5]).color;
@@ -138,6 +141,16 @@ export function JobModal({ initial, jobs = [], busy, onSave, onDelete, onClose }
         <Field label="เลข WO (Work Order)">
           <input className={`field${woErr ? ' is-invalid' : ''}`} value={d.wo || ''} onChange={(e) => { setWoErr(''); set('wo')(e); }} placeholder="เช่น WO-P5-001" />
           {woErr && <span className="field-error">{woErr}</span>}
+          {!woErr && cmmsOf && (() => {
+            const typed = String(d.wo || '').trim();
+            const wo = typed || woInText(d.issue);
+            if (!wo) return null;
+            const hit = cmmsOf(wo);
+            const from = typed ? '' : ` · จะใช้เลข ${wo} จากช่องปัญหา`;
+            return hit
+              ? <span className="field-hint is-ok">✓ พบใน CMMS · {hit.status}{from}</span>
+              : <span className="field-hint">ไม่พบเลข WO นี้ในไฟล์ CMMS{from}</span>;
+          })()}
         </Field>
         <Field label="1. ปัญหาเครื่องจักร" wide>
           <input className={`field${err ? ' is-invalid' : ''}`} value={d.issue} onChange={(e) => { setErr(''); set('issue')(e); }} placeholder="เช่น Boiler Feed Pump B สั่นสูง" autoFocus={!d.id} aria-invalid={!!err} />
@@ -204,5 +217,46 @@ export function Lightbox({ src, caption, onClose }) {
       <img src={src} alt={caption} />
       <span className="lightbox-caption">{caption}</span>
     </div>
+  );
+}
+
+/**
+ * After a CMMS upload: Top 5 jobs whose WO is already closed/finished in CMMS. CLOSED (or missing from the file)
+ * are ticked by default, FINISH/WACCEPT/COMP are left for the supervisor. Confirm marks the ticked jobs done.
+ */
+export function CloseFromCmmsDialog({ items, busy, progress, onConfirm, onClose }) {
+  const [on, setOn] = useState(() => new Set(items.filter((x) => x.group === 'closed').map((x) => x.job.id)));
+  const toggle = (id) => setOn((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  return (
+    <Shell color="oklch(0.5 0.13 150)" title="งาน Top 5 ที่ WO ปิดใน CMMS แล้ว" onClose={onClose}>
+      <div className="modal-body-col cmms-close">
+        <p className="cmms-close-lead">ไฟล์ CMMS ล่าสุดบอกว่า WO ของงานเหล่านี้ปิดหรือเสร็จแล้ว แต่ใน Top 5 ยังไม่ได้กด "เสร็จแล้ว" · เลือกงานที่ต้องการปิด แล้วกดยืนยัน
+          (WO ปิดเพื่อออก WO ใหม่ แต่งานยังไม่จบ → ไม่ต้องเลือก ให้แก้เลข WO ในงานนั้นแทน)</p>
+        <ul className="cmms-close-list">
+          {items.map(({ job, row, group, status }) => (
+            <li key={job.id}>
+              <label>
+                <input type="checkbox" id={`cc-${job.id}`} checked={on.has(job.id)} onChange={() => toggle(job.id)} disabled={busy} />
+                <span className={`cmms-close-tag ${group === 'closed' ? 'is-closed' : 'is-finish'}`}>{group === 'closed' ? 'CLOSED' : 'เสร็จรอปิด'}</span>
+                <span className="cmms-close-text">
+                  <b>โรง {job.plant} · {row.wo}</b> {job.issue}
+                  <small>สถานะ CMMS: {status} · Top 5: {job.progress || 0}%</small>
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        {progress && <p className="cmms-close-prog">{progress.error ? `หยุดที่ ${progress.done}/${progress.total} งาน · ${progress.error}` : `กำลังปิดงาน ${progress.done}/${progress.total}…`}</p>}
+      </div>
+      <div className="modal-foot">
+        <div />
+        <div className="modal-foot-right">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>ภายหลัง</button>
+          <button type="button" className="btn btn-save" onClick={() => onConfirm(items.filter((x) => on.has(x.job.id)))} disabled={busy || !on.size}>
+            {busy ? 'กำลังบันทึก…' : `ยืนยันปิดงาน ${on.size} งาน`}
+          </button>
+        </div>
+      </div>
+    </Shell>
   );
 }

@@ -170,6 +170,23 @@ export function jobCmmsRow(j, idx) {
   return null;
 }
 
+/**
+ * Open Top 5 jobs whose WO is finished or closed in CMMS, for the "close from CMMS" dialog:
+ * [{ job, row, group: 'closed' | 'finish', status }]. Closed (or missing from the latest file) come first.
+ */
+export function cmmsClosedJobs(jobs, rows) {
+  const idx = new Map((rows || []).map((r) => [normWo(r.wo), r]));
+  const latest = latestSeen(rows);
+  return (jobs || []).filter((j) => j.status !== 'done')
+    .map((job) => { const row = jobCmmsRow(job, idx); const group = row ? effGroup(row, latest) : null; return { job, row, group }; })
+    .filter((x) => isClosedGroup(x.group))
+    .map((x) => ({ ...x, status: x.row && !presentIn(x.row, latest) ? 'ไม่พบในไฟล์ล่าสุด (ปิดแล้ว)' : x.row.status }))
+    .sort((a, b) => (a.group === 'closed' ? 0 : 1) - (b.group === 'closed' ? 0 : 1) || a.job.plant - b.job.plant);
+}
+
+/** A 9-digit WO number written in the problem text (used when the WO field is empty). */
+export const woInText = (s) => (String(s || '').match(/\d{9}/) || [null])[0];
+
 /** True when the job's WO is finished or closed in CMMS (missing from the latest file = closed). */
 export const jobClosedInCmms = (j, idx, latest) => { const r = jobCmmsRow(j, idx); return !!r && isClosedGroup(effGroup(r, latest)); };
 

@@ -35,7 +35,7 @@ export function Header({ now, updatedAt, updatedBy, editMode, canEdit, readOnly,
   );
 }
 
-export function EditBar({ shared, dupeCount = 0, onExportExcel, onExport, onImportFile, onUploadBacklog, onUploadHistory, onDedupe, onTestLine, onReset }) {
+export function EditBar({ shared, closeCount = 0, onCloseCmms, dupeCount = 0, onExportExcel, onExport, onImportFile, onUploadBacklog, onUploadHistory, onDedupe, onTestLine, onReset }) {
   const fileRef = useRef(null);
   const backlogRef = useRef(null);
   return (
@@ -57,6 +57,9 @@ export function EditBar({ shared, dupeCount = 0, onExportExcel, onExport, onImpo
           onChange={(e) => { const f = e.target.files[0]; e.target.value = ''; if (f) onUploadBacklog(f); }}
         />
         <button type="button" className="pill-btn" onClick={onExport} title="รวมรูปหน้างาน ใช้กู้คืนข้อมูลทั้งหมด"><span className="ico"><Icon name="download" /></span>{shared ? 'สำรองข้อมูล (.json)' : 'ส่งออกไฟล์ (แชร์ทีม)'}</button>
+        {closeCount > 0 && onCloseCmms && (
+          <button type="button" className="pill-btn" onClick={onCloseCmms} title="งาน Top 5 ที่ WO ปิด/เสร็จใน CMMS แล้ว แต่ยังไม่ได้กดเสร็จ">ปิดงานตาม CMMS<span className="count">{closeCount}</span></button>
+        )}
         <button type="button" className="pill-btn" onClick={onDedupe} title="รวมงาน Top 5 ที่เลข WO ซ้ำกันให้เหลืองานเดียว">ลบงานซ้ำ{dupeCount > 0 && <span className="count">{dupeCount}</span>}</button>
         {onUploadHistory && (
           <>

@@ -3,7 +3,7 @@ import { EditBar, Header } from './components/Header.jsx';
 import { FilterSelect, Highlights, KpiRow } from './components/Summary.jsx';
 import PlantCard from './components/PlantCard.jsx';
 import { BlockerSummary, TrendPanel } from './components/Insights.jsx';
-import { ImpactModal, JobModal, Lightbox } from './components/Modals.jsx';
+import { CloseFromCmmsDialog, ImpactModal, JobModal, Lightbox } from './components/Modals.jsx';
 import { ConfirmDialog, PasswordDialog, Toast } from './components/Feedback.jsx';
 import { EmptyState, StatusPanel } from './components/States.jsx';
 import { FILTERS, MAX_JOBS_PER_PLANT, listOf } from './lib/data.js';
@@ -14,7 +14,7 @@ import BacklogDashboard, { PageTabs } from './components/BacklogDashboard.jsx';
 import { buildBacklogWorkbook, buildWorkbook, parseWorkbook } from './lib/excel.js';
 import ExcelImportDialog from './components/ExcelImport.jsx';
 import { BacklogPanel, BacklogUploadDialog } from './components/Backlog.jsx';
-import { fileAsOf, histRowsFrom, isTrackedRow, jobFromWo, latestDateIn, normWo, parseBacklogWorkbook } from './lib/cmms.js';
+import { cmmsClosedJobs, fileAsOf, histRowsFrom, isTrackedRow, jobFromWo, latestDateIn, normWo, parseBacklogWorkbook } from './lib/cmms.js';
 import { findDuplicates } from './lib/dedupe.js';
 import DuplicatesDialog from './components/Duplicates.jsx';
 import { BulkDeleteDialog, SelectBar } from './components/Selection.jsx';
@@ -57,6 +57,8 @@ export default function App() {
   const [backup] = useState(readLocalBackup);
   const [askKey, setAskKey] = useState(false);
   const [excel, setExcel] = useState(null); // { fileName, parsed } while previewing an Excel import
+  const [closeCmms, setCloseCmms] = useState(null); // [{ job, row, group, status }] offered after a CMMS upload
+  const [closeProg, setCloseProg] = useState(null);
   const [backlogUp, setBacklogUp] = useState(null); // { fileName, parsed } while previewing a CMMS upload
   const [histUp, setHistUp] = useState(null); // { fileName, rows, skipped } while previewing a history import
   const [backlogFocus, setBacklogFocus] = useState(null); // { plant, n } to open the WO list on one plant
@@ -108,6 +110,28 @@ export default function App() {
   const backlog = useMemo(() => (store.backlog ? { ...store.backlog, rows: (store.backlog.rows || []).filter(isTrackedRow) } : store.backlog), [store.backlog]);
   const view = useMemo(() => dashboardView(data, filter, t, backlog), [data, filter, tKey, backlog]);
   const dupeGroups = useMemo(() => findDuplicates(data.jobs), [data.jobs]);
+  // Top 5 jobs still open although their WO is finished/closed in the latest CMMS file (approach C: offer, team confirms).
+  const cmmsDone = useMemo(() => (backlog?.rows ? cmmsClosedJobs(data.jobs, backlog.rows) : []), [data.jobs, backlog]);
+  const closeFromCmms = async (items) => {
+    setBusy(true);
+    setCloseProg({ done: 0, total: items.length });
+    try {
+      for (let i = 0; i < items.length; i++) {
+        const { job, row, status } = items[i];
+        const note = `ปิดตาม CMMS (${status}) ${iso(t)}`;
+        await store.saveJob({ ...job, wo: job.wo || row.wo, status: 'done', progress: 100, note: job.note ? `${job.note} · ${note}` : note });
+        setCloseProg({ done: i + 1, total: items.length });
+      }
+      setCloseCmms(null);
+      setCloseProg(null);
+      setToast({ text: `ปิดงาน Top 5 ตาม CMMS แล้ว ${items.length} งาน · งานลำดับถัดไปเลื่อนขึ้นแทน` });
+    } catch (e) {
+      setCloseProg((p) => ({ ...(p || { done: 0, total: items.length }), error: errorText(e) }));
+      if (e?.code === 'wrong_key') setAskKey(true);
+    } finally {
+      setBusy(false);
+    }
+  };
   const trackedWos = useMemo(() => new Set(data.jobs.filter((j) => j.wo).map((j) => normWo(j.wo))), [data.jobs]);
 
   // Run a store write; close dialogs and toast on success, keep the form open on failure.
@@ -143,10 +167,12 @@ export default function App() {
       setModal(null);
       setAsk(null);
       setToast({ text: typeof okText === 'function' ? okText(res) : okText });
+      return true;
     } catch (e) {
       setAsk(null);
       setToast({ text: errorText(e), error: true });
       if (e?.code === 'wrong_key') setAskKey(true);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -329,7 +355,8 @@ export default function App() {
       {editMode && <EditBar shared={store.shared} onExportExcel={exportExcel} onExport={exportData} onImportFile={importFile} onUploadBacklog={uploadBacklogFile} onReset={resetData}
         dupeCount={dupeGroups.reduce((n, g) => n + g.remove.length, 0)} onDedupe={() => setDedupe(dupeGroups)}
         onUploadHistory={store.uploadHistory ? uploadHistoryFile : null}
-        onTestLine={store.line ? () => run(() => store.testLine(), 'ส่งข้อความทดสอบเข้า LINE แล้ว') : null} />}
+        onTestLine={store.line ? () => run(() => store.testLine(), 'ส่งข้อความทดสอบเข้า LINE แล้ว') : null}
+        closeCount={cmmsDone.length} onCloseCmms={() => setCloseCmms(cmmsDone)} />}
 
       <main className="main">
         {status === 'connecting' && (
@@ -452,6 +479,7 @@ export default function App() {
         <JobModal
           initial={modal.job}
           jobs={data.jobs}
+          cmmsOf={backlog?.rows ? (wo) => backlog.rows.find((r) => normWo(r.wo) === normWo(wo)) || null : null}
           busy={busy}
           onSave={async (job) => {
             await run(() => store.saveJob(job), job.status === 'done' ? 'บันทึกแล้ว · งานที่เสร็จแล้วย้ายไปอยู่ท้ายรายการของโรง' : 'บันทึกแล้ว');
@@ -470,6 +498,9 @@ export default function App() {
           onClose={() => setModal(null)}
         />
       )}
+      {closeCmms && closeCmms.length > 0 && (
+        <CloseFromCmmsDialog items={closeCmms} busy={busy} progress={closeProg} onConfirm={closeFromCmms} onClose={() => { if (!busy) { setCloseCmms(null); setCloseProg(null); } }} />
+      )}
       {lightbox && <Lightbox {...lightbox} onClose={() => setLightbox(null)} />}
       {ask && <ConfirmDialog {...ask} busy={busy} onCancel={closeAsk} />}
       {backlogUp && (
@@ -486,8 +517,9 @@ export default function App() {
               ? `อัปเดต WO Backlog แล้ว · ใหม่ ${merge.added} · สถานะเปลี่ยน ${merge.changed.length}${merge.removed ? ` · ลบ ${merge.removed}` : ''}`
               : `อัปโหลด WO Backlog แล้ว · ${merge.rows.length} WO`;
             const lineNote = { sent: ' · ส่งสรุปเข้า LINE แล้ว', failed: ' · ส่ง LINE ไม่สำเร็จ (ตรวจ token/LINE_TO)' };
-            await run(() => store.uploadBacklog({ fileName: backlogUp.fileName, rows: merge.rows, fileDate: fileAsOf(backlogUp.fileName, backlogUp.parsed.rows), ...(baseline ? { baseline } : {}) }), (res) => msg + (res?.hist === 'skipped' ? ' · ไฟล์นี้เก่ากว่าฐานข้อมูลประวัติ จึงไม่ได้อัปเดตฐาน' : res?.hist === 'synced' ? ' · อัปเดตฐานข้อมูลประวัติแล้ว' : '') + (lineNote[res?.line] || ''));
+            const ok = await run(() => store.uploadBacklog({ fileName: backlogUp.fileName, rows: merge.rows, fileDate: fileAsOf(backlogUp.fileName, backlogUp.parsed.rows), ...(baseline ? { baseline } : {}) }), (res) => msg + (res?.hist === 'skipped' ? ' · ไฟล์นี้เก่ากว่าฐานข้อมูลประวัติ จึงไม่ได้อัปเดตฐาน' : res?.hist === 'synced' ? ' · อัปเดตฐานข้อมูลประวัติแล้ว' : '') + (lineNote[res?.line] || ''));
             setBacklogUp(null);
+            if (ok && !baseline) { const items = cmmsClosedJobs(data.jobs, merge.rows.filter(isTrackedRow)); if (items.length) setCloseCmms(items); }
           }}
         />
       )}
