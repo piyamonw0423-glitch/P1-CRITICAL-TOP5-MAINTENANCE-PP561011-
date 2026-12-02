@@ -3,7 +3,7 @@
 // Every upload stores a compact summary in the day's stats doc (`dash`) so the next day can be compared with it.
 import { BLOCK, PLANT_IDS, TOP_N, bucket, listOf } from './data.js';
 import { TH_M, pd } from './dates.js';
-import { STATUS_GROUPS, TEAMS, groupOf, insertedWos, normWo, statTotals, withEntered } from './cmms.js';
+import { STATUS_GROUPS, TEAMS, groupOf, insertedWos, jobClosedInCmms, latestSeen, normWo, statTotals, withEntered } from './cmms.js';
 import { backlogDashboard } from './backlogDash.js';
 
 const GROUP = Object.fromEntries(STATUS_GROUPS.map((g) => [g.key, g]));
@@ -80,7 +80,7 @@ export function analysisText({ cur, prev = null, backlog = null, url = '', today
     lines.push(`• ${[...changed, ...(same.length ? [`${same.join(', ')} เท่าเดิม`] : [])].join(' | ')}`);
   }
   // Top 5 machine-risk (BD) jobs the team tracks, per plant (team's order: right after the backlog change)
-  if (jobs) lines.push('', ...top5Lines(jobs, today));
+  if (jobs) lines.push('', ...top5Lines(jobs, today, backlog?.rows));
   // Overview like the team's sheet (needs both days' summaries).
   if (now && was && now.max != null && was.max != null) {
     const f1 = (n) => n.toFixed(1);
@@ -273,8 +273,10 @@ const shortDay = (iso) => { if (!iso) return ''; const d = pd(iso); return `${d.
  * "🛠 Top 5 งานซ่อมความเสี่ยงเครื่องจักร (BD)": per plant, the first TOP_N open jobs of the BD list by rank —
  * WO, problem, progress, due date (⏰ when overdue) and the blocker. Done jobs are left out.
  */
-export function top5Lines(jobs, today = new Date()) {
+export function top5Lines(jobs, today = new Date(), rows = null) {
   const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+  const idx = rows ? new Map(rows.map((r) => [normWo(r.wo), r])) : null;
+  const latest = rows ? latestSeen(rows) : '';
   const out = ['🛠 Top 5 งานซ่อมความเสี่ยงเครื่องจักร (BD)'];
   let any = false;
   for (const id of PLANT_IDS) {
@@ -284,11 +286,12 @@ export function top5Lines(jobs, today = new Date()) {
     any = true;
     out.push(`PP${id}:`);
     list.forEach((j, i) => {
-      const late = bucket(j, t) === 'stuck' && j.status !== 'pending';
+      const closed = jobClosedInCmms(j, idx, latest); // WO finished/closed in CMMS, Top 5 entry not updated yet
+      const late = !closed && bucket(j, t) === 'stuck' && j.status !== 'pending';
       const blk = j.blocker && j.blocker !== 'none' ? ` · ⛔ ${BLOCK[j.blocker]?.label || j.blocker}` : '';
       // ▶️ = in progress ("กำลังทำ"), followed by the team's note when there is one
       const doing = j.status === 'doing' ? ` ▶️${j.note ? ` ${String(j.note).trim().slice(0, 60)}` : ''}` : '';
-      out.push(`${i + 1}) ${j.wo ? `${j.wo} ` : ''}${String(j.issue || '').slice(0, 50)} · ${Number(j.progress) || 0}%${j.end ? ` · กำหนด ${shortDay(j.end)}${late ? ' ⏰เกินกำหนด' : ''}` : ''}${doing}${blk}`);
+      out.push(`${i + 1}) ${j.wo ? `${j.wo} ` : ''}${String(j.issue || '').slice(0, 50)} · ${Number(j.progress) || 0}%${j.end ? ` · กำหนด ${shortDay(j.end)}${late ? ' ⏰เกินกำหนด' : ''}` : ''}${closed ? ' · ✅ ปิดใน CMMS แล้ว (รออัปเดต Top 5)' : `${doing}${blk}`}`);
     });
   }
   if (!any) return ['🛠 Top 5 งานซ่อมความเสี่ยงเครื่องจักร (BD): ยังไม่มีงานในรายการ'];

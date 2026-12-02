@@ -158,6 +158,21 @@ export const MISSING_IS_CLOSED = true;
 /** Status group used for counting: CMMS Status (column L), or 'closed' for a WO missing from the latest file. */
 export const effGroup = (r, latest) => (MISSING_IS_CLOSED && !presentIn(r, latest) ? 'closed' : groupOf(r.status).key);
 
+/**
+ * The CMMS backlog row of a Top 5 job: by its WO field, else by a WO number written in the problem text
+ * (teams often type "261218502 ..." into the problem and leave WO empty). idx = Map(normWo → row).
+ */
+export function jobCmmsRow(j, idx) {
+  if (!idx) return null;
+  const byField = j.wo && idx.get(normWo(j.wo));
+  if (byField) return byField;
+  for (const m of String(j.issue || '').matchAll(/\d{9}/g)) { const r = idx.get(m[0]); if (r) return r; }
+  return null;
+}
+
+/** True when the job's WO is finished or closed in CMMS (missing from the latest file = closed). */
+export const jobClosedInCmms = (j, idx, latest) => { const r = jobCmmsRow(j, idx); return !!r && isClosedGroup(effGroup(r, latest)); };
+
 /** Counts per status group for a set of rows: { total, open, byGroup: {key: n} }. */
 export function summarize(rows, latest = latestSeen(rows)) {
   const byGroup = {};

@@ -1,6 +1,6 @@
 import { BLOCK, DONE, DOING, FILTERS, GROUPS, LISTS, PLANT_IDS, PLANT_META, STATUS, STUCK, TOP_N, bucket, counts, listOf } from './data.js';
 import { daysBetween, iso, pd, range, thD } from './dates.js';
-import { effGroup, isClosedGroup, kpiBucket, latestSeen, normWo, presentIn, summarize } from './cmms.js';
+import { effGroup, isClosedGroup, jobClosedInCmms, jobCmmsRow, kpiBucket, latestSeen, normWo, presentIn, summarize } from './cmms.js';
 
 const pctOf = (n, total) => Math.round((n / (total || 1)) * 100);
 
@@ -10,14 +10,15 @@ function jobRow(j, i, pid, t, cmmsIdx, latest) {
   const b = bucket(j, t);
   const days = daysBetween(t, pd(j.end));
   const bl = BLOCK[j.blocker] || BLOCK.none;
-  const overdue = j.status !== 'done' && days < 0;
+  const w = jobCmmsRow(j, cmmsIdx);
+  const g = w ? effGroup(w, latest) : null; // a WO missing from the latest CMMS file counts as closed (MISSING_IS_CLOSED)
+  // A WO already finished/closed in CMMS is not "overdue" even if the Top 5 entry was not marked done yet.
+  const overdue = j.status !== 'done' && days < 0 && !isClosedGroup(g);
   const st = STATUS[j.status] || STATUS.pending;
   const status = overdue ? { label: 'เกินกำหนด', bg: STUCK, fg: 'white' } : st;
   const timeText = j.status === 'done' ? 'ปิดงานแล้ว' : days < 0 ? `เกิน ${-days} วัน` : days === 0 ? 'ครบกำหนดวันนี้' : `เหลือ ${days} วัน`;
   const timeColor = j.status === 'done' ? 'oklch(0.5 0.15 150)' : days <= 0 ? 'oklch(0.55 0.21 25)' : days <= 2 ? 'oklch(0.55 0.13 70)' : 'oklch(0.45 0.04 258)';
   // Latest CMMS status for this WO, when the backlog snapshot has it.
-  const w = j.wo && cmmsIdx?.get(normWo(j.wo));
-  const g = w ? effGroup(w, latest) : null; // a WO missing from the latest CMMS file counts as closed (MISSING_IS_CLOSED)
   const cmms = w ? { status: latest && w.seenAt && w.seenAt < latest ? `${w.status} (ไม่พบในไฟล์ล่าสุด)` : w.status, closed: isClosedGroup(g) } : null;
   return {
     cmms,
@@ -116,7 +117,11 @@ export function dashboardView(data, filterKey, t, backlog = null) {
   const risk = ids
     .map((id) => ({ id, n: counts(data.jobs.filter((j) => j.plant === id), t).stuck }))
     .sort((a, b) => b.n - a.n);
-  const overdue = open.filter((j) => pd(j.end) < t).sort((a, b) => pd(a.end) - pd(b.end));
+  // Top 5 entries whose WO is already finished/closed in CMMS: not overdue, but listed so the team marks them done.
+  const cmmsIdxAll = backlog ? new Map(backlog.rows.map((r) => [normWo(r.wo), r])) : null;
+  const latestIdx = backlog ? latestSeen(backlog.rows) : '';
+  const closedCmms = open.filter((j) => jobClosedInCmms(j, cmmsIdxAll, latestIdx));
+  const overdue = open.filter((j) => pd(j.end) < t && !closedCmms.includes(j)).sort((a, b) => pd(a.end) - pd(b.end));
   // Headline numbers: the P1 work orders in the latest CMMS file when there is one, else the Top 5 jobs.
   // WOs that dropped out of earlier files stay in the backlog doc (closed) but must not inflate the totals —
   // so the KPI agrees with the daily report and the WO Backlog dashboard (open = doing + stuck).
@@ -143,6 +148,10 @@ export function dashboardView(data, filterKey, t, backlog = null) {
         ? `${overdue.length} งาน · นานสุด โรง ${overdue[0].plant} ${overdue[0].issue} (เกิน ${daysBetween(pd(overdue[0].end), t)} วัน)`
         : 'ไม่มีงานเกินกำหนด',
     },
+    ...(closedCmms.length ? [{
+      k: 'ปิดใน CMMS แล้ว:',
+      v: `${closedCmms.length} งาน ยังไม่ได้กด "เสร็จแล้ว" ใน Top 5 · ${closedCmms.slice(0, 3).map((j) => `โรง ${j.plant} ${jobCmmsRow(j, cmmsIdxAll).wo}`).join(', ')}${closedCmms.length > 3 ? ' …' : ''}`,
+    }] : []),
   ];
 
   // Trend: older snapshots only carry per-plant counts (`p`) from the first save onwards,
