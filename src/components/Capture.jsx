@@ -46,7 +46,7 @@ export default function CaptureBoard({ view, text, dateLabel, fileName, onClose 
       <div className="cap-board" data-n={plants.length}>
         <header className="cap-head">
           <div>
-            <b>TOP5 MAINTENANCE DASHBOARD PP561011</b>
+            <b>TOP5 MAINTENANCE DASHBOARD PP{view.ids.join('')}</b>
             <span>{view.filter.label} · {dateLabel}</span>
           </div>
           <div className="cap-kpis">
