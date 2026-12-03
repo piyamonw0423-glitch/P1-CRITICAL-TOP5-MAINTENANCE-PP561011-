@@ -5,6 +5,7 @@
 //   LINE_TO (secret)                    user ID(s) that receive pushes, comma-separated (U…)
 //   PUBLIC_URL (variable, optional)     link added to messages
 // Push messages count toward the LINE OA monthly quota; replies to a user's message do not.
+import { PLANT_IDS } from '../src/lib/data.js';
 import { reportText } from '../src/lib/analysis.js';
 import { TH_M, pd } from '../src/lib/dates.js';
 
@@ -66,9 +67,15 @@ const hm = (iso) => { const { h, m } = thaiParts(Date.parse(iso)); return `${Str
 const thaiDate = (day) => { const d = pd(day); return `${d.getDate()} ${TH_M[d.getMonth()]} ${d.getFullYear() + 543}`; };
 
 /** Daily summary of the latest upload vs the previous report day (reported once a day, ~16:30). */
-export const summaryText = ({ days, backlog, url, jobs = null }) => {
+/** Plants the sender selected on the page (body.ids); anything invalid or missing = all plants. */
+export const scopeIds = (v) => {
+  const a = Array.isArray(v) ? [...new Set(v.map(Number))].filter((n) => PLANT_IDS.includes(n)) : [];
+  return a.length ? PLANT_IDS.filter((n) => a.includes(n)) : PLANT_IDS;
+};
+
+export const summaryText = ({ days, backlog, url, jobs = null, ids = PLANT_IDS }) => {
   const today = new Date(Date.now() + 7 * 3600e3);
-  return reportText({ cur: days.at(-1), prev: days.length > 1 ? days.at(-2) : null, backlog, url, jobs, today: new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) });
+  return reportText({ cur: days.at(-1), prev: days.length > 1 ? days.at(-2) : null, backlog, url, jobs, ids, today: new Date(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) });
 };
 
 const HELP = 'พิมพ์ "สรุป" เพื่อดูรายงาน WO P1 ล่าสุด · พิมพ์ "id" เพื่อดูรหัสผู้ใช้ LINE ของคุณ (ใช้ตั้งค่า LINE_TO)';

@@ -241,7 +241,7 @@ function useApiStore() {
     },
     uploadBacklog: (b) => send('PUT', 'api/backlog', b),
     line: !!me.line, // LINE notifications configured on the server
-    testLine: () => send('POST', 'api/line/test'),
+    testLine: (ids) => send('POST', 'api/line/test', { ids }),
     whoUpdated: data.updatedBy || '',
     unavailableText: `เชื่อมต่อฐานข้อมูลไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วรีเฟรชหน้านี้ หากยังไม่ได้ ให้แจ้งผู้ดูแลแดชบอร์ดพร้อมรหัสปัญหา${problem ? ` · รหัสปัญหา: ${problem}` : ''}`,
     saveJob: (job) => send('PUT', `api/jobs/${encodeURIComponent(job.id)}`, job),

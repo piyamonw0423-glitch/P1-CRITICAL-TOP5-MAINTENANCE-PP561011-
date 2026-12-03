@@ -358,7 +358,7 @@ export default function App() {
       {editMode && <EditBar shared={store.shared} onExportExcel={exportExcel} onExport={exportData} onImportFile={importFile} onUploadBacklog={uploadBacklogFile} onReset={resetData}
         dupeCount={dupeGroups.reduce((n, g) => n + g.remove.length, 0)} onDedupe={() => setDedupe(dupeGroups)}
         onUploadHistory={store.uploadHistory ? uploadHistoryFile : null}
-        onTestLine={store.line ? () => run(() => store.testLine(), 'ส่งข้อความทดสอบเข้า LINE แล้ว') : null}
+        onTestLine={store.line ? () => run(() => store.testLine(view.ids), `ส่งข้อความทดสอบเข้า LINE แล้ว · ${view.filter.label}`) : null}
         closeCount={cmmsDone.length} onCloseCmms={() => setCloseCmms(cmmsDone)} />}
 
       <main className="main">
@@ -528,8 +528,8 @@ export default function App() {
               : store.backlog
               ? `อัปเดต WO Backlog แล้ว · ใหม่ ${merge.added} · สถานะเปลี่ยน ${merge.changed.length}${merge.removed ? ` · ลบ ${merge.removed}` : ''}`
               : `อัปโหลด WO Backlog แล้ว · ${merge.rows.length} WO`;
-            const lineNote = { sent: ' · ส่งสรุปเข้า LINE แล้ว', failed: ' · ส่ง LINE ไม่สำเร็จ (ตรวจ token/LINE_TO)' };
-            const ok = await run(() => store.uploadBacklog({ fileName: backlogUp.fileName, rows: merge.rows, fileDate: fileAsOf(backlogUp.fileName, backlogUp.parsed.rows), ...(baseline ? { baseline } : {}) }), (res) => msg + (res?.hist === 'skipped' ? ' · ไฟล์นี้เก่ากว่าฐานข้อมูลประวัติ จึงไม่ได้อัปเดตฐาน' : res?.hist === 'synced' ? ' · อัปเดตฐานข้อมูลประวัติแล้ว' : '') + (lineNote[res?.line] || ''));
+            const lineNote = { sent: ` · ส่งสรุปเข้า LINE แล้ว (${view.filter.label})`, failed: ' · ส่ง LINE ไม่สำเร็จ (ตรวจ token/LINE_TO)' };
+            const ok = await run(() => store.uploadBacklog({ ids: view.ids, fileName: backlogUp.fileName, rows: merge.rows, fileDate: fileAsOf(backlogUp.fileName, backlogUp.parsed.rows), ...(baseline ? { baseline } : {}) }), (res) => msg + (res?.hist === 'skipped' ? ' · ไฟล์นี้เก่ากว่าฐานข้อมูลประวัติ จึงไม่ได้อัปเดตฐาน' : res?.hist === 'synced' ? ' · อัปเดตฐานข้อมูลประวัติแล้ว' : '') + (lineNote[res?.line] || ''));
             setBacklogUp(null);
             if (ok && !baseline) { const items = cmmsClosedJobs(data.jobs, merge.rows.filter(isTrackedRow)); if (items.length) setCloseCmms(items); }
           }}
