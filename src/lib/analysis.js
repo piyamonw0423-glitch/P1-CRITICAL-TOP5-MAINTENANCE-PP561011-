@@ -11,8 +11,8 @@ const TEAM_KEYS = TEAMS.filter((t) => t.k !== 'OTHER').map((t) => t.k);
 const GROUP_OF = (r) => (r ? groupOf(r.status).key : null);
 
 /** Compact snapshot of the open backlog (all plants) kept in stats/<day>.dash — a few hundred bytes. */
-export function compactDash(rows, today) {
-  const d = backlogDashboard(rows || [], PLANT_IDS, today);
+function dashOf(rows, today, ids = PLANT_IDS) {
+  const d = backlogDashboard(rows || [], ids, today);
   return {
     open: d.total,
     avg: d.kpi.avgAge,
@@ -32,6 +32,49 @@ export function compactDash(rows, today) {
   };
 }
 
+/** All plants, plus `pp` = the same summary per plant (Dec 2026) so the report can follow the plant filter. */
+export function compactDash(rows, today) {
+  return { ...dashOf(rows, today), pp: Object.fromEntries(PLANT_IDS.map((id) => [id, dashOf(rows, today, [id])])) };
+}
+
+/** Combine per-plant summaries (weighted averages, sums, top lists). */
+function mergeDash(list) {
+  if (list.length === 1) return list[0];
+  const open = list.reduce((s, d) => s + d.open, 0);
+  const w = (f) => (open ? list.reduce((s, d) => s + d[f] * d.open, 0) / open : 0);
+  const sumKeys = (f, avgIdx) => {
+    const out = {};
+    for (const d of list) for (const [k, v] of Object.entries(d[f] || {})) {
+      const o = (out[k] ||= [0, 0]);
+      if (avgIdx) { o[1] = o[0] + v[0] ? (o[1] * o[0] + v[1] * v[0]) / (o[0] + v[0]) : 0; o[0] += v[0]; } else { o[0] += v[0]; o[1] += v[1]; }
+    }
+    if (avgIdx) for (const v of Object.values(out)) v[1] = Math.round(v[1]);
+    return out;
+  };
+  const appr = {};
+  for (const d of list) for (const [n, c] of d.appr365 || []) appr[n] = (appr[n] || 0) + c;
+  return {
+    open, avg: Math.round(w('avg')), avg1: Math.round(w('avg1') * 10) / 10, max: Math.max(...list.map((d) => d.max)),
+    value: list.reduce((s, d) => s + d.value, 0), valued: list.reduce((s, d) => s + d.valued, 0),
+    over180: list.reduce((s, d) => s + d.over180, 0), over365: list.reduce((s, d) => s + d.over365, 0),
+    groups: sumKeys('groups', true), teams: sumKeys('teams', false),
+    plants: Object.assign({}, ...list.map((d) => d.plants)),
+    oldest: list.flatMap((d) => d.oldest).sort((a, b) => b[1] - a[1]).slice(0, 10),
+    appr365: Object.entries(appr).sort((a, b) => b[1] - a[1]).slice(0, 3),
+    o365: list.every((d) => d.o365) ? list.flatMap((d) => d.o365) : undefined,
+  };
+}
+
+/** A stored day summary narrowed to some plants; null when the day was saved before per-plant summaries. */
+export function scopeDash(d, ids) {
+  if (!d) return null;
+  if (ids.length === PLANT_IDS.length) return d;
+  const parts = ids.map((id) => d.pp?.[id]).filter(Boolean);
+  return parts.length === ids.length ? mergeDash(parts) : null;
+}
+
+const scopeName = (ids) => (ids.length === PLANT_IDS.length ? '' : ` · ${ids.map((i) => `PP${i}`).join('+')}`);
+
 const thaiShort = (day) => { const d = pd(day); return `${d.getDate()} ${TH_M[d.getMonth()]} ${String(d.getFullYear() + 543).slice(-2)}`; };
 const sign = (n) => (n > 0 ? `+${n}` : n < 0 ? String(n) : '±0');
 const firstName = (s) => String(s || '').trim().split(/\s+/)[0] || s;
@@ -41,19 +84,19 @@ const firstName = (s) => String(s || '').trim().split(/\s+/)[0] || s;
  * @param backlog    backlog doc — descriptions, and today's summary when cur.dash is missing (older docs)
  * @param today      Date (Thai day) used only for that fallback
  */
-export function analysisText({ cur, prev = null, backlog = null, url = '', today = new Date(), latest = true, jobs = null }) {
+export function analysisText({ cur, prev = null, backlog = null, url = '', today = new Date(), latest = true, jobs = null, ids = PLANT_IDS }) {
   if (!cur) return `ยังไม่มีรายงาน – อัปโหลดไฟล์ CMMS ในโหมดแก้ไขก่อน${url ? `\n🔗 ${url}` : ''}`;
   cur = withEntered(cur, backlog, latest); // "entered" of the latest day comes from the WO list itself
-  const ids = PLANT_IDS;
-  const now = cur.dash || (backlog ? compactDash(backlog.rows, today) : null);
+  // Scoped to the selected plants (page filter); the LINE push uses all plants.
+  const now = scopeDash(cur.dash, ids) || (backlog ? dashOf(backlog.rows, today, ids) : null);
   // Daily report (team reports once a day, ~16:30): compare with the previous report day's last upload.
-  const was = prev?.dash || prev?.dashFirst || null;
+  const was = scopeDash(prev?.dash || prev?.dashFirst, ids);
   const byWo = new Map((backlog?.rows || []).map((r) => [normWo(r.wo), r]));
   const t = statTotals(cur, ids);
   const p = prev ? statTotals(prev, ids) : null;
   const last = cur.rounds?.at(-1);
   const vsLabel = prev ? `เทียบกับ ${thaiShort(prev.date)}` : 'วันแรกที่บันทึก';
-  const lines = [`📊 สรุปประจำวัน : WO Backlog P1 · ${thaiShort(cur.date)} (${vsLabel})`, ''];
+  const lines = [`📊 สรุปประจำวัน : WO Backlog P1${scopeName(ids)} · ${thaiShort(cur.date)} (${vsLabel})`, ''];
 
   // 1) Open backlog vs previous day
   const openNow = now ? now.open : t.open;
@@ -71,16 +114,15 @@ export function analysisText({ cur, prev = null, backlog = null, url = '', today
     for (const [k, a, b] of moved) lines.push(`• ${GROUP[k]?.label || k} ${b} -> ${a} (${sign(a - b)})`);
   }
   // Team change: from the stored summary, else from the open snapshot (plant|team keys).
-  const teamOpen = (doc, k) => { const d = doc === prev ? was : doc?.dash; return d ? d.teams[k]?.[0] || 0 : statTotals(doc, ids, k).open; };
+  const teamOpen = (doc, k) => { const d = doc === prev ? was : now; return d ? d.teams[k]?.[0] || 0 : statTotals(doc, ids, k).open; };
   if (prev) {
-    const nowDoc = cur.dash ? cur : { ...cur, dash: now };
-    const deltas = TEAM_KEYS.map((k) => [k, teamOpen(nowDoc, k) - teamOpen(prev, k)]);
+    const deltas = TEAM_KEYS.map((k) => [k, teamOpen(cur, k) - teamOpen(prev, k)]);
     const changed = deltas.filter(([, d]) => d).sort((a, b) => a[1] - b[1]).map(([k, d]) => `${k} ${sign(d)}`);
     const same = deltas.filter(([, d]) => !d).map(([k]) => k);
     lines.push(`• ${[...changed, ...(same.length ? [`${same.join(', ')} เท่าเดิม`] : [])].join(' | ')}`);
   }
   // Top 5 machine-risk (BD) jobs the team tracks, per plant (team's order: right after the backlog change)
-  if (jobs) lines.push('', ...top5Lines(jobs, today, backlog?.rows));
+  if (jobs) lines.push('', ...top5Lines(jobs, today, backlog?.rows, ids));
   // Overview like the team's sheet (needs both days' summaries).
   if (now && was && now.max != null && was.max != null) {
     const f1 = (n) => n.toFixed(1);
@@ -185,9 +227,8 @@ export const isEveningReport = (cur) => (cur?.rounds?.length || 0) >= 2 && thaiH
  * Evening progress vs the day's first (morning) upload: WOs closed since then (with names), finished awaiting
  * close, entered the backlog, opened (Actual Start today), open backlog morning → evening per plant and team.
  */
-export function eveningText({ cur, backlog = null, url = '', today = new Date() }) {
+export function eveningText({ cur, backlog = null, url = '', today = new Date(), ids = PLANT_IDS }) {
   if (!cur) return analysisText({ cur, url });
-  const ids = PLANT_IDS;
   const am = cur.rounds[0], pm = cur.rounds.at(-1);
   const byWo = new Map((backlog?.rows || []).map((r) => [normWo(r.wo), r]));
   const since = (k) => (cur[k] || []).filter((x) => x[3] && x[3] !== am.at && ids.includes(Number(x[1])) && x[2] !== 'OTHER');
@@ -196,15 +237,15 @@ export function eveningText({ cur, backlog = null, url = '', today = new Date() 
   const ins = insertedWos(cur);
   const opened = (cur.opened || []).filter((x) => ids.includes(Number(x[1])) && x[2] !== 'OTHER')
     .sort((a, b) => ins.has(normWo(b[0])) - ins.has(normWo(a[0])));
-  const morning = cur.dashFirst || null;
-  const evening = cur.dash || (backlog ? compactDash(backlog.rows, today) : null);
+  const morning = scopeDash(cur.dashFirst, ids);
+  const evening = scopeDash(cur.dash, ids) || (backlog ? dashOf(backlog.rows, today, ids) : null);
   const LIST_MAX = 15;
   const line = (mark, [wo, plant, team], extra = '') => {
     const r = byWo.get(normWo(wo));
     return `${mark} ${wo} PP${plant} ${team}${extra} – ${String(r?.desc || '').slice(0, 50)}`;
   };
   const more = (list) => (list.length > LIST_MAX ? [`…และอีก ${list.length - LIST_MAX} รายการ (ดูในเว็บ)`] : []);
-  const lines = [`🌇 สรุปเย็น : WO Backlog P1 · ${thaiShort(cur.date)} · รอบ ${hhmm(pm.at)} น. (เทียบกับรอบเช้า ${hhmm(am.at)} น.)`, ''];
+  const lines = [`🌇 สรุปเย็น : WO Backlog P1${scopeName(ids)} · ${thaiShort(cur.date)} · รอบ ${hhmm(pm.at)} น. (เทียบกับรอบเช้า ${hhmm(am.at)} น.)`, ''];
 
   const byStatus = closed.length - [...assumedSet].length;
   lines.push(`✅ วันนี้ปิดงานได้ ${closed.length} WO${closed.length ? ` (Status CLOSED ${byStatus} + ไม่พบในไฟล์ ${assumedSet.size})` : ''} · เสร็จรอปิดเพิ่ม ${finished.length} WO`);
@@ -273,13 +314,13 @@ const shortDay = (iso) => { if (!iso) return ''; const d = pd(iso); return `${d.
  * "🛠 Top 5 งานซ่อมความเสี่ยงเครื่องจักร (BD)": per plant, the first TOP_N open jobs of the BD list by rank —
  * WO, problem, progress, due date (⏰ when overdue) and the blocker. Done jobs are left out.
  */
-export function top5Lines(jobs, today = new Date(), rows = null) {
+export function top5Lines(jobs, today = new Date(), rows = null, ids = PLANT_IDS) {
   const t = new Date(today.getFullYear(), today.getMonth(), today.getDate());
   const idx = rows ? new Map(rows.map((r) => [normWo(r.wo), r])) : null;
   const latest = rows ? latestSeen(rows) : '';
   const out = ['🛠 Top 5 งานซ่อมความเสี่ยงเครื่องจักร (BD)'];
   let any = false;
-  for (const id of PLANT_IDS) {
+  for (const id of ids) {
     const list = (jobs || []).filter((j) => Number(j.plant) === id && listOf(j) === 'risk' && j.status !== 'done')
       .sort((a, b) => (a.rank || 99) - (b.rank || 99)).slice(0, TOP_N);
     if (!list.length) { out.push(`PP${id}: – ไม่มีงานค้างในรายการ`); continue; }

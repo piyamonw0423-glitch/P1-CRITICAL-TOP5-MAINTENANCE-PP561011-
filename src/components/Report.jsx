@@ -270,8 +270,8 @@ export default function DailyReport({ stats, backlog, ids, today, plantLabel, jo
   };
   // Same analysed message the LINE push sends (all plants), for pasting into a group chat.
   const link = `${location.origin}${location.pathname}`;
-  const roundText = () => analysisText({ cur: picked, prev, backlog, today, latest: picked === days.at(-1), jobs, url: link });
-  const eveText = () => eveningText({ cur: picked, backlog, today, url: link });
+  const roundText = () => analysisText({ cur: picked, prev, backlog, today, latest: picked === days.at(-1), jobs, url: link, ids });
+  const eveText = () => eveningText({ cur: picked, backlog, today, url: link, ids });
   const canEvening = (picked?.rounds?.length || 0) >= 2;
   const copy = async (which) => {
     const text = which === 'round' ? roundText() : which === 'evening' ? eveText() : summary();

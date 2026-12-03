@@ -7,7 +7,7 @@ import { CloseFromCmmsDialog, ImpactModal, JobModal, Lightbox } from './componen
 import { ConfirmDialog, PasswordDialog, Toast } from './components/Feedback.jsx';
 import { EmptyState, StatusPanel } from './components/States.jsx';
 import { FILTERS, MAX_JOBS_PER_PLANT, listOf } from './lib/data.js';
-import { iso, today0 } from './lib/dates.js';
+import { TH_M, iso, today0 } from './lib/dates.js';
 import { dashboardView } from './lib/view.js';
 import { readLocalBackup, useDashboardStore } from './lib/store.js';
 import BacklogDashboard, { PageTabs } from './components/BacklogDashboard.jsx';
@@ -19,6 +19,8 @@ import { findDuplicates } from './lib/dedupe.js';
 import DuplicatesDialog from './components/Duplicates.jsx';
 import { BulkDeleteDialog, SelectBar } from './components/Selection.jsx';
 import DailyReport from './components/Report.jsx';
+import CaptureBoard from './components/Capture.jsx';
+import { analysisText } from './lib/analysis.js';
 import HistoryReport, { HistUploadDialog } from './components/HistoryReport.jsx';
 
 // The selected view lives in ?view= so a filtered dashboard can be bookmarked or shared.
@@ -57,6 +59,7 @@ export default function App() {
   const [backup] = useState(readLocalBackup);
   const [askKey, setAskKey] = useState(false);
   const [excel, setExcel] = useState(null); // { fileName, parsed } while previewing an Excel import
+  const [capture, setCapture] = useState(false); // one-screen board for screenshots
   const [closeCmms, setCloseCmms] = useState(null); // [{ job, row, group, status }] offered after a CMMS upload
   const [closeProg, setCloseProg] = useState(null);
   const [backlogUp, setBacklogUp] = useState(null); // { fileName, parsed } while previewing a CMMS upload
@@ -385,7 +388,10 @@ export default function App() {
         {ready && !empty && (
           <>
             <PageTabs page={page} onChange={goPage} />
-            <FilterSelect value={filter} color={view.color} onChange={setFilter} />
+            <div className="cap-filter">
+              <FilterSelect value={filter} color={view.color} onChange={setFilter} />
+              {page !== 'wo' && <button type="button" className="pill-btn" onClick={() => setCapture(true)} title="กระดานหน้าเดียวสัดส่วน 16:9 ของโรงที่เลือก สำหรับแคปภาพส่ง LINE / ประชุม">📸 โหมดแคปหน้าจอ</button>}
+            </div>
             {page === 'wo' ? (
               <>
                 <BacklogDashboard backlog={backlog} ids={view.ids} today={t} plantLabel={view.filter.label}
@@ -498,6 +504,12 @@ export default function App() {
           onClose={() => setModal(null)}
         />
       )}
+      {capture && (() => {
+        const days = store.stats || [];
+        const cur = days.at(-1) || null;
+        const text = analysisText({ cur, prev: days.length > 1 ? days.at(-2) : null, backlog, today: t, latest: true, jobs: data.jobs, ids: view.ids });
+        return <CaptureBoard view={view} text={cur ? text : ''} dateLabel={`ข้อมูล ณ ${t.getDate()} ${TH_M[t.getMonth()]} ${t.getFullYear() + 543}`} fileName={backlog?.fileName} onClose={() => setCapture(false)} />;
+      })()}
       {closeCmms && closeCmms.length > 0 && (
         <CloseFromCmmsDialog items={closeCmms} busy={busy} progress={closeProg} onConfirm={closeFromCmms} onClose={() => { if (!busy) { setCloseCmms(null); setCloseProg(null); } }} />
       )}
