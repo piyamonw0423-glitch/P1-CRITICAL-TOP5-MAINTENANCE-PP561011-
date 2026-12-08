@@ -701,5 +701,12 @@ a { color: oklch(0.5 0.17 255); }
 .cap-due { font-size: .78cqw; white-space: nowrap; }
 .cap-chip { grid-column: 2 / -1; justify-self: start; font-size: .72cqw; font-weight: 700; padding: .05cqw .6cqw; border-radius: 999px; }
 .cap-empty { margin: 0; font-size: .9cqw; color: var(--muted); }
+/* More than 6 open jobs: one line per job (chip inline), type shrinks with the row count so the box still fits */
+.cap-plant.is-dense ol { gap: .15cqw; }
+.cap-plant.is-dense li { grid-template-columns: 1.3cqw minmax(0, 1fr) 2.6cqw 4.6cqw 10cqw; text-align: right; font-size: min(.86cqw, calc(9cqw / var(--rows))); }
+.cap-plant.is-dense .cap-rank { width: 1.2cqw; height: 1.2cqw; font-size: .65cqw; }
+.cap-plant.is-dense .cap-issue { white-space: nowrap; text-align: left; }
+.cap-plant.is-dense .cap-chip { grid-column: auto; justify-self: start; text-align: left; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: min(.72cqw, calc(7.5cqw / var(--rows))); }
+.cap-plant.is-dense .cap-due { font-size: min(.78cqw, calc(8cqw / var(--rows))); }
 .cap-foot { font-size: .8cqw; color: var(--muted); padding: .5cqw 1.6cqw; border-top: 1px solid var(--line-soft); }
 .cap-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

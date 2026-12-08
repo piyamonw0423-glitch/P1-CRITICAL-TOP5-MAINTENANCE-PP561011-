@@ -67,12 +67,14 @@ export default function CaptureBoard({ view, text, dateLabel, fileName, onClose 
           <section className="cap-top5">
             {plants.map((p) => {
               const list = p.lists.find((l) => l.k === 'risk');
+              // Every unfinished BD job (not only the first 5): top 5 by rank, then the folded open ones.
+              const open = list ? [...list.top, ...list.rest.slice(0, list.moreOpen)] : [];
               return (
-                <div className="cap-plant" key={p.id} style={{ '--pc': p.color }}>
-                  <h3>โรงไฟฟ้า {p.id} <span>Top 5 ความเสี่ยงเครื่องจักร (BD) · สำเร็จ {p.pct}%</span></h3>
-                  {list?.top.length ? (
+                <div className={`cap-plant${open.length > 6 ? ' is-dense' : ''}`} key={p.id} style={{ '--pc': p.color, '--rows': Math.max(5, open.length) }}>
+                  <h3>โรงไฟฟ้า {p.id} <span>งานความเสี่ยงเครื่องจักร (BD) ที่ยังไม่เสร็จ {open.length} งาน · สำเร็จ {p.pct}%</span></h3>
+                  {open.length ? (
                     <ol>
-                      {list.top.map((r) => (
+                      {open.map((r) => (
                         <li key={r.job.id}>
                           <span className="cap-rank">{r.rank}</span>
                           <span className="cap-issue">{r.job.wo ? `${r.job.wo} ` : ''}{r.job.issue}</span>
