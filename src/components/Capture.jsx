@@ -66,25 +66,29 @@ export default function CaptureBoard({ view, text, dateLabel, fileName, onClose 
           </section>
           <section className="cap-top5">
             {plants.map((p) => {
-              const list = p.lists.find((l) => l.k === 'risk');
-              // Every unfinished BD job (not only the first 5): top 5 by rank, then the folded open ones.
-              const open = list ? [...list.top, ...list.rest.slice(0, list.moreOpen)] : [];
+              // Every unfinished job: BD (top 5 by rank, then the folded open ones), then the other-priority follow-ups.
+              const openOf = (k) => { const l = p.lists.find((x) => x.k === k); return l ? [...l.top, ...l.rest.slice(0, l.moreOpen)] : []; };
+              const open = openOf('risk'), other = openOf('other');
+              const n = open.length + other.length + (other.length ? 1 : 0);
+              const row = (r) => (
+                <li key={r.job.id}>
+                  <span className="cap-rank">{r.rank}</span>
+                  <span className="cap-issue">{r.job.wo ? `${r.job.wo} ` : ''}{r.job.issue}</span>
+                  <span className="cap-pct">{Number(r.job.progress) || 0}%</span>
+                  <span className="cap-due" style={{ color: r.timeColor }}>{r.cmms?.closed ? 'ปิดใน CMMS แล้ว' : r.timeText}</span>
+                  {r.blocker.key !== 'none' && <span className="cap-chip" style={{ background: r.blocker.solid, color: r.blocker.fg }}>{r.blocker.label}</span>}
+                </li>
+              );
               return (
-                <div className={`cap-plant${open.length > 6 ? ' is-dense' : ''}`} key={p.id} style={{ '--pc': p.color, '--rows': Math.max(5, open.length) }}>
+                <div className={`cap-plant${n > 6 ? ' is-dense' : ''}`} key={p.id} style={{ '--pc': p.color, '--rows': Math.max(5, n) }}>
                   <h3>โรงไฟฟ้า {p.id} <span>งานความเสี่ยงเครื่องจักร (BD) ที่ยังไม่เสร็จ {open.length} งาน · สำเร็จ {p.pct}%</span></h3>
-                  {open.length ? (
-                    <ol>
-                      {open.map((r) => (
-                        <li key={r.job.id}>
-                          <span className="cap-rank">{r.rank}</span>
-                          <span className="cap-issue">{r.job.wo ? `${r.job.wo} ` : ''}{r.job.issue}</span>
-                          <span className="cap-pct">{Number(r.job.progress) || 0}%</span>
-                          <span className="cap-due" style={{ color: r.timeColor }}>{r.cmms?.closed ? 'ปิดใน CMMS แล้ว' : r.timeText}</span>
-                          {r.blocker.key !== 'none' && <span className="cap-chip" style={{ background: r.blocker.solid, color: r.blocker.fg }}>{r.blocker.label}</span>}
-                        </li>
-                      ))}
-                    </ol>
-                  ) : <p className="cap-empty">ไม่มีงานค้างในรายการ</p>}
+                  {open.length ? <ol>{open.map(row)}</ol> : <p className="cap-empty">ไม่มีงานค้างในรายการ BD</p>}
+                  {other.length > 0 && (
+                    <>
+                      <h4 className="cap-sub">งานติดตาม Priority อื่นๆ {other.length} งาน <span>(ไม่นับใน P1)</span></h4>
+                      <ol className="is-other">{other.map(row)}</ol>
+                    </>
+                  )}
                 </div>
               );
             })}

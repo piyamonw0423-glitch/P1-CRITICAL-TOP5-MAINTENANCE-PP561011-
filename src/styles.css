@@ -710,3 +710,6 @@ a { color: oklch(0.5 0.17 255); }
 .cap-plant.is-dense .cap-due { font-size: min(.78cqw, calc(8cqw / var(--rows))); }
 .cap-foot { font-size: .8cqw; color: var(--muted); padding: .5cqw 1.6cqw; border-top: 1px solid var(--line-soft); }
 .cap-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cap-sub { margin: .3cqw 0 0; padding-top: .35cqw; border-top: 1px dashed var(--line); font-family: var(--font-head); font-size: .85cqw; color: var(--ink-2); }
+.cap-sub span { font-weight: 500; color: var(--muted); font-size: .75cqw; }
+.cap-plant ol.is-other .cap-rank { background: white; color: var(--pc); border: 1px solid var(--pc); }
