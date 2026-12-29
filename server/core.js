@@ -75,6 +75,18 @@ function cleanHist(rows) {
   });
 }
 
+// Team follow-up list (Priority 3 - HIGH) for PP5 / PP10, seeded once into the "Priority อื่นๆ" list.
+const FOLLOW_202612 = [
+  [5, 'PP5 : 462C001.2 casing leak', 'Nattapol', 'AUTO', 'Highlight'],
+  [5, 'PP5 : Repair LP Extraction safety valve TG5 passing', 'Nattapol', 'MECH', 'Follow up'],
+  [5, 'PP5 : Follow the room partition for the DCS equipment ER 210', 'Rawiphas', 'ELEC', 'Follow up'],
+  [5, 'PP5 : Repair ESP PP5 CELL A (Target QSD 1 2027 , MAT /2027)', 'Rawiphas', 'ELEC', 'Follow up'],
+  [10, 'PP10 : Condensate pump C damage', 'Nattapol', 'ELEC', 'Highlight'],
+  [10, 'PP10 : Repair line MP steam leak (Replace steam tap)', 'Nattapol', 'MECH', 'Highlight'],
+  [10, 'TG9.9 : Repair overhead crane TG 9.9', 'Rawiphas', 'MECH', 'Highlight'],
+  [10, 'PP10 : Inspect condensate pump A (detected noise) => Motor vibration', 'Rawiphas', 'ELEC', 'Follow up'],
+];
+
 // Sample jobs removed when the dashboard was limited to 5 jobs per plant; deleted once from
 // databases seeded earlier, and only while they still carry the sample WO number and text.
 const TRIMMED_SAMPLES = [
@@ -101,7 +113,7 @@ function cleanJob(id, b) {
   return {
     job: {
       id, plant,
-      wo: str(b.wo, 60), rank: Math.max(1, parseInt(b.rank, 10) || 1), list: b.list === 'daily' ? 'daily' : 'risk',
+      wo: str(b.wo, 60), rank: Math.max(1, parseInt(b.rank, 10) || 1), list: b.list === 'daily' || b.list === 'other' ? b.list : 'risk',
       issue: str(b.issue), action: str(b.action), owner: str(b.owner, 120), team: str(b.team, 120),
       start: b.start, end: b.end,
       progress: Math.min(100, Math.max(0, Number(b.progress) || 0)),
@@ -227,6 +239,22 @@ export function createDb(conn) {
           }
         }
         await put(c, 'meta', 'trim5', { at: new Date().toISOString() });
+        await stamp(c);
+      });
+      // Once: the team's follow-up jobs of PP5 / PP10 (Priority 3 - HIGH, from their tracking sheet, Dec 2026),
+      // added to the "Priority อื่นๆ" list of each plant. Existing jobs are untouched; skipped when a plant is full.
+      await tx(async (c) => {
+        const done = await c.query("SELECT 1 FROM docs WHERE collection = 'meta' AND id = 'follow202612'");
+        if (done.rowCount) return;
+        for (const [i, [plant, issue, owner, team, part]] of FOLLOW_202612.entries()) {
+          const n = await c.query("SELECT count(*)::int AS n FROM docs WHERE collection = 'jobs' AND (data->>'plant')::int = $1", [plant]);
+          if (n.rows[0].n >= MAX_JOBS_PER_PLANT) continue;
+          const rank = FOLLOW_202612.slice(0, i).filter((x) => x[0] === plant).length + 1;
+          await put(c, 'jobs', `f202612${i}`, { id: `f202612${i}`, plant, list: 'other', rank, wo: '', issue, action: '', owner, team,
+            start: '2026-12-29', end: '2027-01-12', progress: 0, status: 'pending', blocker: 'none',
+            note: `Priority 3 - HIGH · ${part} (ตารางติดตามของทีม) · วันกำหนดเสร็จชั่วคราว รอทีมอัปเดต` });
+        }
+        await put(c, 'meta', 'follow202612', { at: new Date().toISOString() });
         await stamp(c);
       });
       // Once: drop WOs of work locations the team does not track (WL1220, WL1310, WL5111, …) from the stored

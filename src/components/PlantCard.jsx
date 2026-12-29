@@ -216,7 +216,7 @@ export default function PlantCard({ p, edit, flashId, selected, onSelect, onEdit
       <div className="plant-head">
         <span className="plant-head-icon"><Icon name="factory" /></span>
         <h3 className="plant-name">{p.name}</h3>
-        <span className="plant-total">BD {p.lists[0].total} · ประจำวัน {p.lists[1].total}</span>
+        <span className="plant-total">BD {p.lists[0].total} · ประจำวัน {p.lists[1].total}{p.lists[2]?.total ? ` · อื่นๆ ${p.lists[2].total}` : ''}</span>
       </div>
 
       <div className="plant-stats">

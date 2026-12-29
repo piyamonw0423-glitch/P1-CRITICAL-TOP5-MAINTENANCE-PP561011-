@@ -45,7 +45,7 @@ export function plantView(data, pid, t, backlog = null) {
   const latest = backlog ? latestSeen(backlog.rows) : '';
   const woRows = backlog ? backlog.rows.filter((r) => r.plant === pid) : null;
   const all = data.jobs.filter((j) => j.plant === pid);
-  const c = counts(all, t);
+  const c = counts(all.filter((j) => listOf(j) !== 'other'), t); // P1 lists only
   // Per list: the first TOP_N unfinished jobs by rank are shown; extra open jobs and finished ones fold behind a toggle.
   const byRank = (a, b) => (a.rank || 99) - (b.rank || 99) || String(a.id).localeCompare(String(b.id));
   const lists = LISTS.map((l) => {
@@ -89,7 +89,7 @@ export function plantView(data, pid, t, backlog = null) {
 export function dashboardView(data, filterKey, t, backlog = null) {
   const f = filterFor(filterKey);
   const ids = f.ids;
-  const jobs = data.jobs.filter((j) => ids.includes(j.plant));
+  const jobs = data.jobs.filter((j) => ids.includes(j.plant) && listOf(j) !== 'other'); // P1 lists only
   const c = counts(jobs, t);
   const pc = (n) => pctOf(n, jobs.length);
 

@@ -33,6 +33,7 @@ const listFromCell = (s) => {
   const hit = LISTS.find((l) => [l.k, l.label, l.tab].some((x) => x.toLowerCase() === v));
   if (hit) return hit.k;
   if (/ประจำวัน|daily/.test(v)) return 'daily';
+  if (/อื่น|other/.test(v)) return 'other';
   if (/bd|ความเสี่ยง|risk/.test(v)) return 'risk';
   return null;
 };

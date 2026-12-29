@@ -9,9 +9,11 @@ export const MAX_JOBS_PER_PLANT = 30;
 export const LISTS = [
   { k: 'risk', label: 'ความเสี่ยงเครื่องจักร (BD)', tab: 'ความเสี่ยง BD' },
   { k: 'daily', label: 'งานประจำวัน', tab: 'งานประจำวัน' },
+  // Follow-up work of other priorities (e.g. 3 - HIGH) kept beside the P1 lists; not counted in the P1 numbers.
+  { k: 'other', label: 'งานติดตาม Priority อื่นๆ', tab: 'Priority อื่นๆ' },
 ];
 // Jobs saved before the lists existed belong to the machine-risk list.
-export const listOf = (j) => (j?.list === 'daily' ? 'daily' : 'risk');
+export const listOf = (j) => (j?.list === 'daily' || j?.list === 'other' ? j.list : 'risk');
 
 export const DONE = 'oklch(0.62 0.16 150)';
 export const DOING = 'oklch(0.8 0.15 80)';
