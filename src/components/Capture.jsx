@@ -1,6 +1,7 @@
 // One-screen 16:9 board for screenshots (LINE / meetings): KPI, the daily analysis of the selected plants and
 // their Top 5 BD jobs. Text comes from analysisText, so the numbers match the LINE message.
 import { useEffect } from 'react';
+import { similarJob } from '../lib/dedupe.js';
 
 // Split the LINE text into its sections by the heading emoji of each paragraph.
 function sections(text) {
@@ -68,11 +69,16 @@ export default function CaptureBoard({ view, text, dateLabel, fileName, onClose 
             {plants.map((p) => {
               // Every unfinished job: BD (top 5 by rank, then the folded open ones), then the other-priority follow-ups.
               const openOf = (k) => { const l = p.lists.find((x) => x.k === k); return l ? [...l.top, ...l.rest.slice(0, l.moreOpen)] : []; };
-              const open = openOf('risk'), other = openOf('other');
+              const open = openOf('risk');
+              // A follow-up already tracked as a BD job (same WO or same equipment) is shown and counted once.
+              const bdAll = (() => { const l = p.lists.find((x) => x.k === 'risk'); return l ? [...l.top, ...l.rest] : []; })();
+              const otherAll = openOf('other');
+              const other = otherAll.filter((o) => !bdAll.some((b) => similarJob(b.job, o.job)));
+              const dup = otherAll.length - other.length;
               const n = open.length + other.length + (other.length ? 1 : 0);
-              const row = (r) => (
+              const row = (r, i, all, num = r.rank) => (
                 <li key={r.job.id}>
-                  <span className="cap-rank">{r.rank}</span>
+                  <span className="cap-rank">{num}</span>
                   <span className="cap-issue">{r.job.wo ? `${r.job.wo} ` : ''}{r.job.issue}</span>
                   <span className="cap-pct">{Number(r.job.progress) || 0}%</span>
                   <span className="cap-due" style={{ color: r.timeColor }}>{r.cmms?.closed ? 'ปิดใน CMMS แล้ว' : r.timeText}</span>
@@ -83,10 +89,11 @@ export default function CaptureBoard({ view, text, dateLabel, fileName, onClose 
                 <div className={`cap-plant${n > 6 ? ' is-dense' : ''}`} key={p.id} style={{ '--pc': p.color, '--rows': Math.max(5, n) }}>
                   <h3>โรงไฟฟ้า {p.id} <span>งานความเสี่ยงเครื่องจักร (BD) ที่ยังไม่เสร็จ {open.length} งาน · สำเร็จ {p.pct}%</span></h3>
                   {open.length ? <ol>{open.map(row)}</ol> : <p className="cap-empty">ไม่มีงานค้างในรายการ BD</p>}
+                  {!other.length && dup > 0 && <p className="cap-empty">งานติดตาม Priority อื่นๆ ซ้ำกับงาน BD ทั้งหมด ({dup} งาน)</p>}
                   {other.length > 0 && (
                     <>
-                      <h4 className="cap-sub">งานติดตาม Priority อื่นๆ {other.length} งาน <span>(ไม่นับใน P1)</span></h4>
-                      <ol className="is-other">{other.map(row)}</ol>
+                      <h4 className="cap-sub">งานติดตาม Priority อื่นๆ {other.length} งาน <span>(ไม่นับใน P1{dup ? ` · ไม่แสดง ${dup} งานที่ซ้ำกับ BD` : ''})</span></h4>
+                      <ol className="is-other">{other.map((r, i) => row(r, i, other, i + 1))}</ol>
                     </>
                   )}
                 </div>
